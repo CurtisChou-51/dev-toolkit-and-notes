@@ -107,6 +107,20 @@ Test-Path "C:\Windows\System32\MSVCR100.dll"   # True → 只有 64-bit 版
 
 ![](02.png)
 
+## 檢查元件註冊
+
+- XXX 代表 COM 元件的 ProgID，PowerShell 執行以下指令確認是否能成功建立 COM 物件：
+
+32 位元測試：
+```powershell
+& "$env:windir\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command { try { $null = New-Object -ComObject XXX; '32-bit: OK' } catch { '32-bit: ' + $_.Exception.Message } }
+```
+
+64 位元測試：
+```powershell
+& "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command { try { $null = New-Object -ComObject XXX; '64-bit: OK' } catch { '64-bit: ' + $_.Exception.Message } }
+```
+
 ## IIS 中呼叫 COM 元件失敗
 
 ### REGDB_E_CLASSNOTREG (0x80040154)
