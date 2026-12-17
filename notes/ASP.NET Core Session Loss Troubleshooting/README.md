@@ -59,6 +59,38 @@ Set-Cookie: SessionId=abc123; Secure; HttpOnly; SameSite=Strict
 
 - 可以發現兩者的差異在於 `Sec-Fetch-Site`，直接輸入網址的值是 `none`，而 "前往" 功能的值是 `cross-site`
 
+## 為什麼重整頁面後仍然是未登入?
+
+- 當時移除 Cookie 的 "SameSite=Strict" 後問題就解決了，這個章節是事後 review 時才注意到的細節
+  - 跨站進入時沒有帶上 Cookie，那一頁被判定為未登入是預期的
+  - 照理說之後重整頁面就會帶上 Cookie，應該會恢復成已登入；但實際上重整後仍然是未登入
+  - 觀察瀏覽器發現 Session Cookie 已經被換掉了，也就是說跨站進入後需要重新登入
+
+- 一開始懷疑是未登入時的處理把登入資料清掉了，但檢查未登入跳轉相關的程式都沒有發現清除 Session 或重設登入資料的地方；再擴大檢查所有寫入 Session 的程式後發現，網站有一個掛在所有頁面上的 Filter，當 Session 中沒有共用資料時就會寫入：
+
+```csharp
+public void OnResourceExecuting(ResourceExecutingContext context)
+{
+    var httpContext = context.HttpContext;
+
+    // 跨站進入沒有帶上 Cookie，Session 必然是空的，一定會寫入
+    if (string.IsNullOrEmpty(httpContext.Session.GetString("SharedAreaData")))
+    {
+        var areaList = GetAreaList();  // 取得共用區塊資料
+        httpContext.Session.SetString("SharedAreaData", JsonConvert.SerializeObject(areaList));
+    }
+}
+```
+
+- 這裡寫入的是 "SharedAreaData"，與登入資料是不同的 key，但一樣會造成 Session 重設：
+  - 請求沒有帶上 Session Cookie 時，Server 端拿到的是一個新的空 Session，只讀取不會回傳 Set-Cookie
+  - 一旦寫入任何 key，這個新的 Session 就會被正式建立，Response 帶上新的 Session ID
+  - 瀏覽器用新的 Cookie 蓋掉原本的，新的 Session 裡只有 "SharedAreaData"，沒有登入資料，所以判定為未登入
+- Session 是以 Session ID 為單位，Session ID 換掉，所有 key 都跟著換掉。原本的登入資料其實還在 Server 端，只是瀏覽器已經拿不到它的 Session ID
+
+> [!NOTE]  
+> 排查 Session 遺失時，除了找清除 Session 的地方也要檢查寫入 Session 的地方，沒有帶上 Cookie 的請求只要寫入任何 key 就會換成新的 Session，原本 Session 裡的所有資料都拿不到
+
 ## 如果必須使用 SameSite=Strict
 - 如果基於各種因素網站必須使用 SameSite=Strict，讓需要 Cookie 的請求改由站內重新發起，這樣就可以帶上 Cookie
 
