@@ -62,14 +62,14 @@ Finalizer Queue:
     -> 000001cbaa234e88 System.Byte[]
 ```
 
-- 分析 dump 檔，發現 `System.Byte[]` 佔據了大量的記憶體，之後使用 `gcroot` 追蹤，發現大量的 `System.Net` 命名空間下的物件，並且都在 Finalizer Queue，判斷可能因是該系統的 HttpClient 以及 HttpResponseMessage 等相關物件皆沒有被正確 Dispose，導致物件被送入 Finalizer Queue 等待被 GC 回收
+- 分析 dump 檔，發現 `System.Byte[]` 佔據了大量的記憶體，之後使用 `gcroot` 追蹤，發現大量的 `System.Net` 命名空間下的物件，並且多數的 root 顯示為 Finalizer Queue，而 `byte[]` 都掛在 HttpClient 緩衝 response body 用的 `LimitMemoryStream` 底下，判斷可能是大型 response 被整包讀進記憶體，且該系統的 HttpClient 以及 HttpResponseMessage 等相關物件皆沒有被正確 Dispose
 
 > [!NOTE]
-> Dispose 內除了釋放資源之外，還會會呼叫 GC.SuppressFinalize(this);  
+> Dispose 內除了釋放資源之外，還會呼叫 GC.SuppressFinalize(this);  
 > 這會告訴 GC：「這個物件的資源已經釋放，把它的解構子註銷掉，不需要去解構子佇列排隊」  
 > 以避免使用 Finalizer 造成較高的效能開銷
 
-- 雖然 HttpResponseMessage 本身沒有沒有實作解構子，但實作上衍生的 ConnectStream 等等底層的連線控制仍有實作解構子，因此若無正確 Dispose 確實會增加 GC 壓力
+- 雖然 HttpResponseMessage 本身沒有實作解構子，但底層的 `Connection`、`TlsStream` 等連線相關物件仍有實作解構子，因此若無正確 Dispose 確實會增加 GC 壓力
 
 ## 解決方案
 - 將 HttpResponseMessage 正確 Dispose、HttpClient 透過 IHttpClientFactory 取得
